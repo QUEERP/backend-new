@@ -408,3 +408,101 @@ exports.getBusinessUsersList = async (req, res) => {
     });
   }
 };
+
+//////////////////////////////////////////////////////
+// GET LIGHTWEIGHT ASSISTANT CONTEXT (ENTITLEMENT + RBAC)
+//////////////////////////////////////////////////////
+exports.getAssistantContext = async (req, res) => {
+  try {
+    const business = req.business;
+    const userId = req.user.userId || req.user.id;
+
+    if (!business) {
+      return errorResponse(res, "Business context not found", 403);
+    }
+
+    const sub = business.subscription || null;
+    const now = new Date();
+    const expiresAt = sub?.expiresAt ? new Date(sub.expiresAt) : null;
+    const isSubActive = Boolean(
+      sub &&
+      sub.status === "ACTIVE" &&
+      (!expiresAt || expiresAt > now)
+    );
+
+    const membership = await prisma.businessUser.findFirst({
+      where: {
+        businessId: business.id,
+        userId,
+        isActive: true,
+      },
+      include: {
+        role: {
+          include: {
+            rolePermissions: {
+              include: {
+                permission: {
+                  include: { module: true },
+                },
+              },
+            },
+          },
+        },
+        userPermissions: {
+          include: {
+            permission: {
+              include: { module: true },
+            },
+          },
+        },
+      },
+    });
+
+    let finalPermissions = [];
+    if (membership) {
+      const rolePermissions =
+        membership.role?.rolePermissions?.map(
+          (rp) => `${rp.permission.module?.name || rp.permission.module || ""}:${rp.permission.action}`
+        ) || [];
+
+      const directPermissions =
+        membership.userPermissions?.map(
+          (up) => `${up.permission.module?.name || up.permission.module || ""}:${up.permission.action}`
+        ) || [];
+
+      finalPermissions = [...new Set([...rolePermissions, ...directPermissions])];
+    }
+
+    return successResponse(
+      res,
+      {
+        business: {
+          id: business.id,
+          name: business.name,
+          ownerId: business.ownerId,
+          isActive: business.isActive,
+          allocatedModules: Array.isArray(business.allocatedModules)
+            ? business.allocatedModules
+            : [],
+        },
+        subscription: {
+          status: sub?.status || null,
+          expiresAt: sub?.expiresAt || null,
+          isActive: isSubActive,
+        },
+        user: {
+          id: userId,
+          isOwner: business.ownerId === userId,
+          role: membership?.role
+            ? { id: membership.role.id, name: membership.role.name }
+            : null,
+          permissions: finalPermissions,
+        },
+      },
+      "Assistant context fetched successfully"
+    );
+  } catch (error) {
+    console.error("getAssistantContext error:", error);
+    return errorResponse(res, error.message, 500);
+  }
+};
