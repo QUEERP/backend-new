@@ -79,7 +79,14 @@ Staging credentials (`TEST_QUEERP_EMAIL`, `TEST_QUEERP_PASSWORD`) are not yet po
 ## 5. Verified Differences
 
 - **Schema mismatch handling:** Responses that fail Zod validation return `QueerpClientError` with `code: "SCHEMA_MISMATCH"` and log only `{ method, endpoint, fieldPaths }` (no values, no personal data).
-- **Layer 2 user list endpoint switch:** Switched from `GET /api/business/:businessId/users` (lacks `businessMiddleware` and `checkPermission`) to `GET /api/user-management` ([userManagementRoutes.js](file:///c:/Users/DELL/Downloads/new-queerp/backend/src/routes/userManagementRoutes.js#L18-L21)), which returns `{ success, message, data: BusinessUser[], meta }` with nested `user: { id, name, email }`, `role`, and `meta.maxUsers` (`Infinity` serialized as `null` when unlimited).
-- **Live staging contract run status:** Pending — `QUEERP_API_URL`, `TEST_QUEERP_EMAIL`, and `TEST_QUEERP_PASSWORD` are not yet saved in `backend/.env` and no local QueERP server is listening on port `5002`, so live staging differences could not yet be exercised.
+- **Layer 2 user list endpoint switch:** Switched from `GET /api/business/:businessId/users` (lacks `businessMiddleware` and `checkPermission`) to `GET /api/user-management` ([userManagementRoutes.js](file:///c:/Users/DELL/Downloads/new-queerp/backend/src/routes/userManagementRoutes.js#L18-L21)), which returns `{ success, message, data: BusinessUser[], meta }` with nested `user: { id, name, email }`, `role`, and `meta.maxUsers` (`Infinity` serialized as `null` when unlimited). Verified live: HTTP 200.
+- **`/api/purchase/*` routes shadowed by legacy `purchaseRoutes.js` ([app.js](file:///c:/Users/DELL/Downloads/new-queerp/backend/src/app.js#L138)):**
+  - `GET /api/purchase/vendors` returns `{ success: true, vendors, total, totalPages }` (`page` and `limit` are **omitted**).
+  - `GET /api/purchase/vendors/:id` returns `{ success: true, data: Vendor }` (wrapped in **`data`**, not `vendor`).
+  - `GET /api/purchase/requests`, `/orders`, `/grn`, `/bills` return `{ success: true, requests/orders/grns/bills }` with **no** `total`, `page`, `limit`, or `totalPages` metadata.
+  - `GET /api/purchase/orders` returns `currencyCode` and `currencySymbol` instead of `currency`.
+- **`GET /api/customers` pagination keys:** Returns `pagination: { totalCount, totalPages, currentPage, limit, hasNextPage, hasPrevPage }` (uses `totalCount`/`currentPage`, not `total`/`page`).
+- **`GET /api/customers/:id` upstream HTTP 500 bug:** Fails in QueERP [customerController.js](file:///c:/Users/DELL/Downloads/new-queerp/backend/src/controllers/customerController.js#L554-L558) with `PrismaClientValidationError` (`Unknown field 'name' for select statement on model 'BusinessUser'` under `accountOwner`). `GET /api/customers` and `GET /api/customers/:id/unpaid-invoices` succeed with HTTP 200.
+- **`POST /api/auth/login` vs HR `/api/leaves/me` for non-employee Owner:** `TEST_QUEERP_EMAIL` has `employeeId: null`, so `GET /api/leaves/me` returns expected `401 "Employee authentication required"`.
 
 

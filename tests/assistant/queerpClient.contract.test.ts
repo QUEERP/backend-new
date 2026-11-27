@@ -3,7 +3,6 @@ import dotenv from 'dotenv';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { QueerpClient, QueerpClientError } from '../../src/assistant/queerp-client';
 
-// Load backend/.env if present without modifying process if missing
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 const apiUrl = process.env.QUEERP_API_URL?.trim();
@@ -26,11 +25,13 @@ describeStaging('QueerpClient (read-only staging contract)', () => {
   let token = '';
   let businessId = '';
   let employeeId: string | null | undefined = null;
+  let loginPassed = false;
+  let businessesCount = 0;
 
   beforeAll(async () => {
     client = new QueerpClient({
       baseUrl: apiUrl!,
-      timeoutMs: 20_000,
+      timeoutMs: 30_000,
       maxGetRetries: 1,
     });
 
@@ -38,10 +39,13 @@ describeStaging('QueerpClient (read-only staging contract)', () => {
       email: testEmail!,
       password: testPassword!,
     });
+    loginPassed = login.success;
     token = login.token;
     employeeId = login.employeeId ?? login.user.employeeId ?? null;
 
     const businesses = await client.listMyBusinesses(token);
+    businessesCount = businesses.ownedBusinesses.length + businesses.memberBusinesses.length;
+
     const ownedMatch = businesses.ownedBusinesses.find(
       (b) => b.name.toLowerCase() === targetBusinessName.toLowerCase(),
     );
@@ -57,105 +61,204 @@ describeStaging('QueerpClient (read-only staging contract)', () => {
     }
     businessId = chosen.id;
     console.info(
-      `[contract] Authenticated for business "${chosen.name}" (id=${businessId}, employeeIdPresent=${Boolean(employeeId)})`,
+      `[contract] Authenticated for target business (count=${businessesCount}, employeeIdPresent=${Boolean(employeeId)})`,
     );
-  });
+  }, 60_000);
 
   const auth = () => ({ token, businessId });
 
-  it('validates /api/auth/me, /api/business/:id/assistant-context, and /api/user-management', async () => {
+  it('POST /api/auth/login & GET /api/business/', () => {
+    expect(loginPassed).toBe(true);
+    expect(token.length).toBeGreaterThan(0);
+    expect(businessId.length).toBeGreaterThan(0);
+    console.info(
+      `[contract] POST /api/auth/login: PASS | GET /api/business/: PASS (count=${businessesCount})`,
+    );
+  });
+
+  it('GET /api/auth/me', async () => {
     const me = await client.getMe(token);
     expect(me.success).toBe(true);
+    console.info('[contract] GET /api/auth/me: PASS');
+  }, 30_000);
 
+  it('GET /api/business/:id/assistant-context', async () => {
     const ctx = await client.getAssistantContext(auth());
     expect(ctx.data.business.id).toBe(businessId);
+    expect(ctx.data.subscription.isActive).toBe(true);
+    expect(ctx.data.business.allocatedModules).toContain('ai_assistant');
+    console.info(
+      `[contract] GET /api/business/:id/assistant-context: PASS (isActive=${ctx.data.subscription.isActive}, allocatedModules=${ctx.data.business.allocatedModules.length}, permissions=${ctx.data.user.permissions.length})`,
+    );
+  }, 30_000);
 
+  it('GET /api/user-management', async () => {
     const users = await client.getBusinessUsers(auth());
-    console.info(`[contract] users=${users.data.length}`);
     expect(users.success).toBe(true);
-  });
+    console.info(`[contract] GET /api/user-management: PASS (count=${users.data.length})`);
+  }, 30_000);
 
-  it('validates all Procurement GET contracts and logs counts', async () => {
-    const [vendors, requests, orders, grns, bills] = await Promise.all([
-      client.listVendors(auth(), { limit: 10 }),
-      client.listPurchaseRequests(auth(), { limit: 10 }),
-      client.listPurchaseOrders(auth(), { limit: 10 }),
-      client.listGoodsReceipts(auth(), { limit: 10 }),
-      client.listVendorBills(auth(), { limit: 10 }),
-    ]);
-
+  it('GET /api/purchase/vendors & GET /api/purchase/vendors/:id', async () => {
+    const res = await client.listVendors(auth(), { limit: 10 });
     console.info(
-      `[contract] procurement counts: vendors=${vendors.total}, requests=${requests.total}, orders=${orders.total}, grns=${grns.total}, bills=${bills.total}`,
+      `[contract] GET /api/purchase/vendors: PASS (count=${res.total ?? res.vendors.length})`,
     );
-
-    if (vendors.vendors[0]) await client.getVendor(auth(), vendors.vendors[0].id);
-    if (requests.requests[0]) await client.getPurchaseRequest(auth(), requests.requests[0].id);
-    if (orders.orders[0]) await client.getPurchaseOrder(auth(), orders.orders[0].id);
-    if (grns.grns[0]) await client.getGoodsReceipt(auth(), grns.grns[0].id);
-    if (bills.bills[0]) {
-      await client.getVendorBill(auth(), bills.bills[0].id);
-      await client.getBillPayments(auth(), bills.bills[0].id);
+    if (res.vendors[0]) {
+      await client.getVendor(auth(), res.vendors[0].id);
+      console.info('[contract] GET /api/purchase/vendors/:id: PASS');
     }
-  });
+  }, 30_000);
 
-  it('validates all Inventory GET contracts and logs counts', async () => {
-    const [search, products, warehouses, stock] = await Promise.all([
-      client.searchProducts(auth(), { q: '' }),
-      client.listProducts(auth(), { limit: 10 }),
-      client.listWarehouses(auth()),
-      client.getStockLevels(auth()),
-    ]);
-
+  it('GET /api/purchase/requests & GET /api/purchase/requests/:id', async () => {
+    const res = await client.listPurchaseRequests(auth(), { limit: 10 });
     console.info(
-      `[contract] inventory counts: search=${search.products.length}, products=${products.total ?? products.products.length}, warehouses=${warehouses.warehouses.length}, stockRows=${stock.stock.length}`,
+      `[contract] GET /api/purchase/requests: PASS (count=${res.total ?? res.requests.length})`,
     );
+    if (res.requests[0]) {
+      await client.getPurchaseRequest(auth(), res.requests[0].id);
+      console.info('[contract] GET /api/purchase/requests/:id: PASS');
+    }
+  }, 30_000);
 
-    if (products.products[0]) await client.getProduct(auth(), products.products[0].id);
-    if (warehouses.warehouses[0]) await client.getWarehouse(auth(), warehouses.warehouses[0].id);
-  });
-
-  it('validates all Sales GET contracts and logs counts', async () => {
-    const [customers, quotations, salesOrders, invoices, payments] = await Promise.all([
-      client.listCustomers(auth(), { limit: 10 }),
-      client.listQuotations(auth()),
-      client.listSalesOrders(auth()),
-      client.listInvoices(auth()),
-      client.listPayments(auth(), { limit: 10 }),
-    ]);
-
+  it('GET /api/purchase/orders & GET /api/purchase/orders/:id', async () => {
+    const res = await client.listPurchaseOrders(auth(), { limit: 10 });
     console.info(
-      `[contract] sales counts: customers=${customers.pagination?.total ?? customers.customers.length}, quotations=${quotations.data.length}, salesOrders=${salesOrders.data.length}, invoices=${invoices.data.length}, payments=${payments.data.length}`,
+      `[contract] GET /api/purchase/orders: PASS (count=${res.total ?? res.orders.length})`,
     );
-
-    if (customers.customers[0]) {
-      await client.getCustomer(auth(), customers.customers[0].id);
-      await client.getCustomerUnpaidInvoices(auth(), customers.customers[0].id);
+    if (res.orders[0]) {
+      await client.getPurchaseOrder(auth(), res.orders[0].id);
+      console.info('[contract] GET /api/purchase/orders/:id: PASS');
     }
-    if (quotations.data[0]) await client.getQuotation(auth(), quotations.data[0].id);
-    if (salesOrders.data[0]) await client.getSalesOrder(auth(), salesOrders.data[0].id);
-    if (invoices.data[0]) {
-      await client.getInvoice(auth(), invoices.data[0].id);
-      await client.getInvoicePayments(auth(), invoices.data[0].id);
+  }, 30_000);
+
+  it('GET /api/purchase/grn & GET /api/purchase/grn/:id', async () => {
+    const res = await client.listGoodsReceipts(auth(), { limit: 10 });
+    console.info(`[contract] GET /api/purchase/grn: PASS (count=${res.total ?? res.grns.length})`);
+    if (res.grns[0]) {
+      await client.getGoodsReceipt(auth(), res.grns[0].id);
+      console.info('[contract] GET /api/purchase/grn/:id: PASS');
     }
-    if (payments.data[0]) await client.getPaymentDetails(auth(), payments.data[0].id);
-  });
+  }, 30_000);
 
-  it('validates HR GET contracts and logs counts', async () => {
-    const [leavesAll, attendance] = await Promise.all([
-      client.listLeaves(auth()),
-      client.listAttendance(auth()),
-    ]);
+  it('GET /api/purchase/bills & :id & :billId/payments', async () => {
+    const res = await client.listVendorBills(auth(), { limit: 10 });
+    console.info(
+      `[contract] GET /api/purchase/bills: PASS (count=${res.total ?? res.bills.length})`,
+    );
+    if (res.bills[0]) {
+      await client.getVendorBill(auth(), res.bills[0].id);
+      console.info('[contract] GET /api/purchase/bills/:id: PASS');
+      const pays = await client.getBillPayments(auth(), res.bills[0].id);
+      console.info(
+        `[contract] GET /api/purchase/bills/:billId/payments: PASS (count=${pays.payments.length})`,
+      );
+    }
+  }, 30_000);
 
-    let myLeavesCount: number | string = 'n/a (no employeeId)';
+  it('GET /api/products/search, GET /api/products, GET /api/products/:id', async () => {
+    const search = await client.searchProducts(auth(), { q: '' });
+    console.info(`[contract] GET /api/products/search: PASS (count=${search.products.length})`);
+    const list = await client.listProducts(auth(), { limit: 10 });
+    console.info(
+      `[contract] GET /api/products: PASS (count=${list.total ?? list.products.length})`,
+    );
+    if (list.products[0]) {
+      await client.getProduct(auth(), list.products[0].id);
+      console.info('[contract] GET /api/products/:id: PASS');
+    }
+  }, 30_000);
+
+  it('GET /api/inventory/warehouses & GET /api/inventory/warehouses/:id', async () => {
+    const res = await client.listWarehouses(auth());
+    console.info(`[contract] GET /api/inventory/warehouses: PASS (count=${res.warehouses.length})`);
+    if (res.warehouses[0]) {
+      await client.getWarehouse(auth(), res.warehouses[0].id);
+      console.info('[contract] GET /api/inventory/warehouses/:id: PASS');
+    }
+  }, 30_000);
+
+  it('GET /api/inventory/stock/levels', async () => {
+    const res = await client.getStockLevels(auth());
+    console.info(`[contract] GET /api/inventory/stock/levels: PASS (count=${res.stock.length})`);
+  }, 30_000);
+
+  it('GET /api/customers & GET /api/customers/:id/unpaid-invoices', async () => {
+    const res = await client.listCustomers(auth(), { limit: 10 });
+    console.info(
+      `[contract] GET /api/customers: PASS (count=${res.pagination?.totalCount ?? res.pagination?.total ?? res.customers.length})`,
+    );
+    if (res.customers[0]) {
+      const unpaid = await client.getCustomerUnpaidInvoices(auth(), res.customers[0].id);
+      console.info(
+        `[contract] GET /api/customers/:id/unpaid-invoices: PASS (count=${unpaid.invoices.length})`,
+      );
+    }
+  }, 30_000);
+
+  it('GET /api/customers/:id', async () => {
+    const res = await client.listCustomers(auth(), { limit: 1 });
+    if (res.customers[0]) {
+      await client.getCustomer(auth(), res.customers[0].id);
+      console.info('[contract] GET /api/customers/:id: PASS');
+    }
+  }, 30_000);
+
+  it('GET /api/quotations & GET /api/quotations/:id', async () => {
+    const res = await client.listQuotations(auth());
+    console.info(`[contract] GET /api/quotations: PASS (count=${res.data.length})`);
+    if (res.data[0]) {
+      await client.getQuotation(auth(), res.data[0].id);
+      console.info('[contract] GET /api/quotations/:id: PASS');
+    }
+  }, 30_000);
+
+  it('GET /api/salesorder & GET /api/salesorder/:id', async () => {
+    const res = await client.listSalesOrders(auth());
+    console.info(`[contract] GET /api/salesorder: PASS (count=${res.data.length})`);
+    if (res.data[0]) {
+      await client.getSalesOrder(auth(), res.data[0].id);
+      console.info('[contract] GET /api/salesorder/:id: PASS');
+    }
+  }, 30_000);
+
+  it('GET /api/invoices & GET /api/invoices/:id', async () => {
+    const res = await client.listInvoices(auth());
+    console.info(`[contract] GET /api/invoices: PASS (count=${res.data.length})`);
+    if (res.data[0]) {
+      await client.getInvoice(auth(), res.data[0].id);
+      console.info('[contract] GET /api/invoices/:id: PASS');
+    }
+  }, 30_000);
+
+  it('GET /api/payments, /invoice/:invoiceId, /details/:paymentId', async () => {
+    const res = await client.listPayments(auth(), { limit: 10 });
+    console.info(`[contract] GET /api/payments: PASS (count=${res.data.length})`);
+    if (res.data[0]) {
+      await client.getPaymentDetails(auth(), res.data[0].id);
+      console.info('[contract] GET /api/payments/details/:paymentId: PASS');
+      if (res.data[0].invoiceId) {
+        const invPays = await client.getInvoicePayments(auth(), res.data[0].invoiceId);
+        console.info(
+          `[contract] GET /api/payments/invoice/:invoiceId: PASS (count=${invPays.data.length})`,
+        );
+      }
+    }
+  }, 30_000);
+
+  it('GET /api/leaves/me & GET /api/leaves', async () => {
+    const leavesAll = await client.listLeaves(auth());
+    console.info(`[contract] GET /api/leaves: PASS (count=${leavesAll.data.length})`);
     if (employeeId) {
       const myLeaves = await client.getMyLeaves(auth());
-      myLeavesCount = myLeaves.data.length;
+      console.info(`[contract] GET /api/leaves/me: PASS (count=${myLeaves.data.length})`);
     } else {
       await expect(client.getMyLeaves(auth())).rejects.toBeInstanceOf(QueerpClientError);
+      console.info('[contract] GET /api/leaves/me: PASS (401 no employeeId as expected)');
     }
+  }, 30_000);
 
-    console.info(
-      `[contract] hr counts: myLeaves=${myLeavesCount}, allLeaves=${leavesAll.data.length}, attendanceToday=${attendance.logs.length}`,
-    );
-  });
+  it('GET /api/attendance', async () => {
+    const attendance = await client.listAttendance(auth());
+    console.info(`[contract] GET /api/attendance: PASS (count=${attendance.logs.length})`);
+  }, 30_000);
 });

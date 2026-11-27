@@ -171,16 +171,21 @@ export const vendorSchema = z.looseObject({
 export const vendorsListResponseSchema = z.looseObject({
   success: z.literal(true),
   vendors: z.array(vendorSchema),
-  total: z.number(),
-  page: z.number(),
-  limit: z.number(),
-  totalPages: z.number(),
+  total: z.number().optional(),
+  page: z.number().optional(),
+  limit: z.number().optional(),
+  totalPages: z.number().optional(),
 });
 
-export const vendorDetailResponseSchema = z.looseObject({
-  success: z.literal(true),
-  vendor: vendorSchema,
-});
+export const vendorDetailResponseSchema = z
+  .looseObject({
+    success: z.literal(true),
+    data: vendorSchema.optional(),
+    vendor: vendorSchema.optional(),
+  })
+  .refine((val) => val.data !== undefined || val.vendor !== undefined, {
+    message: 'Expected data or vendor in vendor detail response',
+  });
 
 export const purchaseRequestItemSchema = z.looseObject({
   id: z.string(),
@@ -205,10 +210,10 @@ export const purchaseRequestSchema = z.looseObject({
 export const purchaseRequestsListResponseSchema = z.looseObject({
   success: z.literal(true),
   requests: z.array(purchaseRequestSchema),
-  total: z.number(),
-  page: z.number(),
-  limit: z.number(),
-  totalPages: z.number(),
+  total: z.number().optional(),
+  page: z.number().optional(),
+  limit: z.number().optional(),
+  totalPages: z.number().optional(),
 });
 
 export const purchaseRequestDetailResponseSchema = z.looseObject({
@@ -237,16 +242,18 @@ export const purchaseOrderSchema = z.looseObject({
   discount: numericValueSchema.nullable().optional(),
   totalAmount: numericValueSchema.nullable().optional(),
   currency: nullableString,
+  currencyCode: nullableString,
+  currencySymbol: nullableString,
   items: z.array(purchaseOrderItemSchema).optional(),
 });
 
 export const purchaseOrdersListResponseSchema = z.looseObject({
   success: z.literal(true),
   orders: z.array(purchaseOrderSchema),
-  total: z.number(),
-  page: z.number(),
-  limit: z.number(),
-  totalPages: z.number(),
+  total: z.number().optional(),
+  page: z.number().optional(),
+  limit: z.number().optional(),
+  totalPages: z.number().optional(),
 });
 
 export const purchaseOrderDetailResponseSchema = z.looseObject({
@@ -268,10 +275,10 @@ export const grnSchema = z.looseObject({
 export const grnsListResponseSchema = z.looseObject({
   success: z.literal(true),
   grns: z.array(grnSchema),
-  total: z.number(),
-  page: z.number(),
-  limit: z.number(),
-  totalPages: z.number(),
+  total: z.number().optional(),
+  page: z.number().optional(),
+  limit: z.number().optional(),
+  totalPages: z.number().optional(),
 });
 
 export const grnDetailResponseSchema = z.looseObject({
@@ -300,10 +307,10 @@ export const billSchema = z.looseObject({
 export const billsListResponseSchema = z.looseObject({
   success: z.literal(true),
   bills: z.array(billSchema),
-  total: z.number(),
-  page: z.number(),
-  limit: z.number(),
-  totalPages: z.number(),
+  total: z.number().optional(),
+  page: z.number().optional(),
+  limit: z.number().optional(),
+  totalPages: z.number().optional(),
 });
 
 export const billDetailResponseSchema = z.looseObject({
@@ -446,10 +453,14 @@ export const customersListResponseSchema = z.looseObject({
   customers: z.array(customerSchema),
   pagination: z
     .looseObject({
+      totalCount: z.number().optional(),
+      currentPage: z.number().optional(),
       total: z.number().optional(),
       page: z.number().optional(),
       limit: z.number().optional(),
       totalPages: z.number().optional(),
+      hasNextPage: z.boolean().optional(),
+      hasPrevPage: z.boolean().optional(),
     })
     .optional(),
 });
