@@ -72,5 +72,7 @@ QueERP enforces `checkPermission` on write endpoints (`POST`/`PUT`/`PATCH`/`DELE
 2. **`GET /api/attendance` ([attendanceRoutes.js](file:///c:/Users/DELL/Downloads/new-queerp/backend/src/routes/attendanceRoutes.js#L6)):**
    - Scope `exports.getLogs` to `req.user.employeeId` for non-privileged employees, and require an RBAC permission (e.g., `Employee:view` or a dedicated `attendance:read` key) before returning company-wide attendance logs.
    - Meanwhile, the Assistant excludes team-wide attendance from Phase 1 and filters `my_attendance` strictly to `session.employeeId`.
+3. **Database `Module` & `Permission` table alignment (F23 backlog):**
+   - Most Phase 1 modules have no `'read'` permission rows in the database (only `customer` has `read`), and the module names `'Sales Order'` (space) and `'purchase'` (missing) never match `checkPermission` keys. Add `read` rows and fix names in QueERP.
 
 
