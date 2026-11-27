@@ -3996,3 +3996,103 @@ model BusinessEmailConfig {
 
   @@map("business_email_configs")
 }
+
+// ===== AI ASSISTANT MODULE (isolated, do not edit by hand outside this section) =====
+
+model AssistantSession {
+  id             String                  @id @default(uuid())
+  userId         String                  @map("user_id")
+  businessId     String                  @map("business_id")
+  encryptedToken String                  @map("encrypted_token")
+  employeeId     String?                 @map("employee_id")
+  expiresAt      DateTime                @map("expires_at")
+  revokedAt      DateTime?               @map("revoked_at")
+  createdAt      DateTime                @default(now()) @map("created_at")
+  updatedAt      DateTime                @updatedAt @map("updated_at")
+  conversations  AssistantConversation[]
+
+  @@index([userId])
+  @@index([businessId])
+  @@index([userId, businessId])
+  @@map("assistant_sessions")
+}
+
+model AssistantConversation {
+  id           String              @id @default(uuid())
+  sessionId    String?             @map("session_id")
+  userId       String              @map("user_id")
+  businessId   String              @map("business_id")
+  title        String?
+  activeModule String?             @map("active_module")
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+  session      AssistantSession?   @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  messages     AssistantMessage[]
+  toolCalls    AssistantToolCall[]
+
+  @@index([businessId, userId])
+  @@index([sessionId])
+  @@map("assistant_conversations")
+}
+
+model AssistantMessage {
+  id             String                @id @default(uuid())
+  conversationId String                @map("conversation_id")
+  role           String
+  content        String
+  metadata       Json?
+  createdAt      DateTime              @default(now()) @map("created_at")
+  conversation   AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  toolCalls      AssistantToolCall[]
+
+  @@index([conversationId, createdAt])
+  @@map("assistant_messages")
+}
+
+model AssistantToolCall {
+  id             String                @id @default(uuid())
+  conversationId String                @map("conversation_id")
+  messageId      String?               @map("message_id")
+  toolName       String                @map("tool_name")
+  moduleKey      String                @map("module_key")
+  arguments      Json
+  status         String
+  resultSummary  Json?                 @map("result_summary")
+  durationMs     Int?                  @map("duration_ms")
+  createdAt      DateTime              @default(now()) @map("created_at")
+  conversation   AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message        AssistantMessage?     @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId])
+  @@index([messageId])
+  @@index([toolName])
+  @@map("assistant_tool_calls")
+}
+
+model AssistantAccess {
+  id         String   @id @default(uuid())
+  businessId String   @map("business_id")
+  userId     String   @map("user_id")
+  enabled    Boolean  @default(false)
+  grantedBy  String   @map("granted_by")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@unique([businessId, userId])
+  @@index([businessId])
+  @@index([userId])
+  @@map("assistant_access")
+}
+
+model AssistantAccessAudit {
+  id           String   @id @default(uuid())
+  businessId   String   @map("business_id")
+  targetUserId String   @map("target_user_id")
+  actorUserId  String   @map("actor_user_id")
+  action       String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([businessId, createdAt])
+  @@index([targetUserId])
+  @@map("assistant_access_audit")
+}
