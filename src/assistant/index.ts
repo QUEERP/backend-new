@@ -1,3 +1,27 @@
 export { parseAssistantEnv, type AssistantEnv } from './config/env';
 export { createAssistantLogger } from './lib/logger';
+export { encryptToken, decryptToken, TokenCipherError } from './lib/crypto';
+export {
+  buildPermissionMirror,
+  PermissionMirrorCache,
+  MAX_PERMISSION_CACHE_TTL_MS,
+  type PermissionMirror,
+  type PermissionPair,
+} from './auth/permissionMirror';
+export {
+  ASSISTANT_SESSION_COOKIE_NAME,
+  buildSessionCookieOptions,
+  type AssistantCookieConfig,
+} from './auth/cookies';
+export { AssistantSessionService, resolveSessionExpiryFromJwt } from './auth/sessionService';
+export {
+  createAssistantCsrfMiddleware,
+  ASSISTANT_CSRF_HEADER,
+  ASSISTANT_CSRF_HEADER_VALUE,
+} from './security/csrf';
+export { createLoginRateLimiter } from './security/rateLimiter';
+export {
+  createEntitlementMiddleware,
+  isBusinessAssistantEnabled,
+} from './middleware/entitlementMiddleware';
 export { createAssistantRouter, type AssistantRouterOptions } from './routes/assistantRouter';

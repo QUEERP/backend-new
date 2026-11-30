@@ -397,6 +397,11 @@ export class QueerpClient {
     return this.get('/api/customers', customersListResponseSchema, auth, query);
   }
 
+  /**
+   * @deprecated Unused in Phase 1 assistant tools due to upstream QueERP bug
+   * (`customerController.js:554` selects `name` on `BusinessUser`, returning HTTP 500).
+   * Use `listCustomers({ search })` for customer lookup instead.
+   */
   async getCustomer(auth: RequestAuth, customerId: string): Promise<CustomerDetailResponse> {
     return this.get(
       `/api/customers/${encodeURIComponent(customerId)}`,
@@ -533,12 +538,12 @@ export class QueerpClient {
           err instanceof QueerpClientError
             ? err
             : new QueerpClientError({
-              status: 0,
-              code: 'NETWORK_ERROR',
-              message: err instanceof Error ? err.message : 'Network failure calling QueERP',
-              retryable: params.method === 'GET',
-              cause: err,
-            });
+                status: 0,
+                code: 'NETWORK_ERROR',
+                message: err instanceof Error ? err.message : 'Network failure calling QueERP',
+                retryable: params.method === 'GET',
+                cause: err,
+              });
 
         lastError = normalized;
 

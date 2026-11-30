@@ -86,7 +86,21 @@ Staging credentials (`TEST_QUEERP_EMAIL`, `TEST_QUEERP_PASSWORD`) are not yet po
   - `GET /api/purchase/requests`, `/orders`, `/grn`, `/bills` return `{ success: true, requests/orders/grns/bills }` with **no** `total`, `page`, `limit`, or `totalPages` metadata.
   - `GET /api/purchase/orders` returns `currencyCode` and `currencySymbol` instead of `currency`.
 - **`GET /api/customers` pagination keys:** Returns `pagination: { totalCount, totalPages, currentPage, limit, hasNextPage, hasPrevPage }` (uses `totalCount`/`currentPage`, not `total`/`page`).
-- **`GET /api/customers/:id` upstream HTTP 500 bug:** Fails in QueERP [customerController.js](file:///c:/Users/DELL/Downloads/new-queerp/backend/src/controllers/customerController.js#L554-L558) with `PrismaClientValidationError` (`Unknown field 'name' for select statement on model 'BusinessUser'` under `accountOwner`). `GET /api/customers` and `GET /api/customers/:id/unpaid-invoices` succeed with HTTP 200.
+- **`GET /api/customers/:id` upstream HTTP 500 bug & `get_customer` workaround:** Fails in QueERP [customerController.js](file:///c:/Users/DELL/Downloads/new-queerp/backend/src/controllers/customerController.js#L554-L558) with `PrismaClientValidationError` (`Unknown field 'name' for select statement on model 'BusinessUser'` under `accountOwner`). The assistant's `get_customer` tool must **NOT** call `GET /api/customers/:id`; instead, call `GET /api/customers` with `search` and return the matching entry from list data when exactly one result matches. `QueerpClient.getCustomer` remains typed in the client but marked `@deprecated` / unused for Phase 1.
 - **`POST /api/auth/login` vs HR `/api/leaves/me` for non-employee Owner:** `TEST_QUEERP_EMAIL` has `employeeId: null`, so `GET /api/leaves/me` returns expected `401 "Employee authentication required"`.
+
+## 6. Actual Router Ownership for `/api/purchase/*`
+
+Because [app.js](file:///c:/Users/DELL/Downloads/new-queerp/backend/src/app.js#L138) mounts `app.use("/api/purchase", purchaseRoutes)` ahead of the granular v2 mounts (`purchaseVendorRoutes`, `purchaseRequestRoutes`, `purchaseOrderV2Routes`, `grnRoutes`, `vendorBillRoutes`), the legacy router [purchaseRoutes.js](file:///c:/Users/DELL/Downloads/new-queerp/backend/src/routes/purchaseRoutes.js#L1-L48) actually serves these paths today:
+
+| Path | Active Router & Controller | Unused V2 Router (Shadowed) | Permission Policy Note |
+| --- | --- | --- | --- |
+| `GET /api/purchase/vendors`, `/:id` | `purchaseRoutes.js` -> `controllers/vendor.js` (`getVendors`, `getVendor`) | `routes/purchase/vendor.routes.js` | `checkPermission`: `NONE`. Assistant Layer 3 policy enforces `vendor:read`. |
+| `GET /api/purchase/requests`, `/:id` | `purchaseRoutes.js` -> `controllers/purchaseRequestController.js` | `routes/purchase/purchaseRequest.routes.js` | `checkPermission`: `NONE`. Assistant Layer 3 policy enforces **`purchase:read`** (assistant-side policy). |
+| `GET /api/purchase/orders`, `/:id` | `purchaseRoutes.js` -> `controllers/PO.Controller.js` | `routes/purchase/purchaseOrder.routes.js` | `checkPermission`: `NONE`. Assistant Layer 3 policy enforces **`purchase:read`** (assistant-side policy). |
+| `GET /api/purchase/grn`, `/:id` | `purchaseRoutes.js` -> `controllers/erpController.js` | `routes/purchase/grn.routes.js` | `checkPermission`: `NONE`. Assistant Layer 3 policy enforces **`purchase:read`** (assistant-side policy). |
+| `GET /api/purchase/bills`, `/:id` | `purchaseRoutes.js` -> `controllers/BillController.js` | `routes/purchase/bill.routes.js` | `checkPermission`: `NONE`. Assistant Layer 3 policy enforces **`purchase:read`** (assistant-side policy). |
+| `GET /api/purchase/bills/:billId/payments` | Falls through `purchaseRoutes.js` to `routes/purchase/bill.routes.js` -> `controllers/purchase/bill.controller.js` | n/a | `checkPermission`: `NONE`. Assistant Layer 3 policy enforces **`purchase:read`** (assistant-side policy). |
+
 
 

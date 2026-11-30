@@ -75,4 +75,14 @@ QueERP enforces `checkPermission` on write endpoints (`POST`/`PUT`/`PATCH`/`DELE
 3. **Database `Module` & `Permission` table alignment (F23 backlog):**
    - Most Phase 1 modules have no `'read'` permission rows in the database (only `customer` has `read`), and the module names `'Sales Order'` (space) and `'purchase'` (missing) never match `checkPermission` keys. Add `read` rows and fix names in QueERP.
 
+---
+
+## 5. QueERP Bugs Found
+
+1. **`GET /api/customers/:id` returns HTTP `500` ([customerController.js](file:///c:/Users/DELL/Downloads/new-queerp/backend/src/controllers/customerController.js#L554-L558)):**
+   - **Cause:** `prisma.customer.findFirst` includes `accountOwner: { select: { id: true, name: true, email: true } }`, where `accountOwner` points to `BusinessUser` (which has no `name` or `email` scalar fields; those live on `BusinessUser.user`).
+   - **Impact:** Live contract check fails with `PrismaClientValidationError`.
+   - **Assistant Workaround:** `get_customer` uses `GET /api/customers?search=...` (which returns HTTP 200 with customer rows, `customerContacts`, `bankAccounts`, and resolved `email`) and returns the customer when there is an exact/single match; `QueerpClient.getCustomer` is retained in code but marked `@deprecated` / unused for Phase 1.
+
+
 
