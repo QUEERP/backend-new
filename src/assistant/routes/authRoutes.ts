@@ -12,7 +12,7 @@ import {
   setSessionCookie,
 } from '../auth/cookies';
 import type { AssistantContextData, PermissionMirrorCache } from '../auth/permissionMirror';
-import type { AssistantSessionService } from '../auth/sessionService';
+import { ExpiredUpstreamTokenError, type AssistantSessionService } from '../auth/sessionService';
 import {
   ASSISTANT_UNAVAILABLE_MESSAGE,
   createAssistantAuthMiddleware,
@@ -190,12 +190,25 @@ export function createAssistantAuthRouter(deps: AssistantAuthRouterDeps): Router
         }
 
         const employeeId = loginRes.employeeId ?? loginRes.user.employeeId ?? null;
-        const sessionRecord = await deps.sessionService.createSession({
-          userId: loginRes.user.id,
-          businessId: matchedBusiness.id,
-          token: loginRes.token,
-          employeeId,
-        });
+        let sessionRecord;
+        try {
+          sessionRecord = await deps.sessionService.createSession({
+            userId: loginRes.user.id,
+            businessId: matchedBusiness.id,
+            token: loginRes.token,
+            employeeId,
+          });
+        } catch (err) {
+          if (err instanceof ExpiredUpstreamTokenError) {
+            res.status(401).json({
+              success: false,
+              code: err.code,
+              message: err.message,
+            });
+            return;
+          }
+          throw err;
+        }
 
         const maxAgeMs = Math.max(0, sessionRecord.expiresAt.getTime() - Date.now());
         setSessionCookie(res, sessionRecord.id, { nodeEnv: deps.nodeEnv, maxAgeMs });

@@ -35,7 +35,16 @@ export function createEntitlementMiddleware(options: EntitlementOptions = {}) {
       return;
     }
 
-    if (!context.business.isActive || !context.subscription.isActive) {
+    if (!context.business.isActive) {
+      res.status(403).json({
+        success: false,
+        code: 'BUSINESS_INACTIVE',
+        message: 'Business is inactive.',
+      });
+      return;
+    }
+
+    if (!context.subscription.isActive) {
       res.status(403).json({
         success: false,
         code: 'SUBSCRIPTION_INACTIVE',

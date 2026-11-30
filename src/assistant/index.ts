@@ -3,6 +3,8 @@ export { createAssistantLogger } from './lib/logger';
 export { encryptToken, decryptToken, TokenCipherError } from './lib/crypto';
 export {
   buildPermissionMirror,
+  assertCanUse,
+  PermissionDeniedError,
   PermissionMirrorCache,
   MAX_PERMISSION_CACHE_TTL_MS,
   type PermissionMirror,

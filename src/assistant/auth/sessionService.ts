@@ -4,6 +4,16 @@ import type { AssistantDatabaseClient, AssistantSessionRecord } from '../lib/pri
 
 const DEFAULT_FALLBACK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+export class ExpiredUpstreamTokenError extends Error {
+  public readonly status = 401;
+  public readonly code = 'SESSION_EXPIRED';
+
+  constructor(message = 'Upstream QueERP token is already expired') {
+    super(message);
+    this.name = 'ExpiredUpstreamTokenError';
+  }
+}
+
 export interface ActiveAssistantSession {
   id: string;
   userId: string;
@@ -54,7 +64,7 @@ export class AssistantSessionService {
     const nowMs = params.nowMs ?? Date.now();
     const expiresAt = resolveSessionExpiryFromJwt(params.token, nowMs);
     if (expiresAt.getTime() <= nowMs) {
-      throw new Error('Upstream QueERP token is already expired');
+      throw new ExpiredUpstreamTokenError();
     }
 
     const sessionId = crypto.randomBytes(32).toString('hex');

@@ -130,6 +130,33 @@ export function buildPermissionMirror(context: AssistantContextData): Permission
   };
 }
 
+export class PermissionDeniedError extends Error {
+  public readonly status = 403;
+  public readonly code = 'PERMISSION_DENIED';
+  public readonly moduleName: string;
+  public readonly action: string;
+
+  constructor(moduleName: string, action: string, message?: string) {
+    super(message ?? `You need ${moduleName}:${action}`);
+    this.name = 'PermissionDeniedError';
+    this.moduleName = moduleName;
+    this.action = action;
+  }
+}
+
+/**
+ * Enforces tool-time module:action permission on a PermissionMirror, throwing a 403 PermissionDeniedError.
+ */
+export function assertCanUse(mirror: PermissionMirror, moduleName: string, action: string): void {
+  if (!mirror.can(moduleName, action)) {
+    throw new PermissionDeniedError(
+      moduleName,
+      action,
+      mirror.formatDeniedMessage(moduleName, action),
+    );
+  }
+}
+
 /**
  * Caches ONLY non-Owner role/user permission lists for at most 60 seconds per `(userId, businessId)`.
  * Never caches Owner status or business/subscription entitlement.
