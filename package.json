@@ -55,6 +55,7 @@
     "pino-http": "^11.0.0",
     "prisma": "^7.3.0",
     "puppeteer-core": "^25.4.0",
+    "razorpay": "^2.9.8",
     "streamifier": "^0.1.1",
     "world-countries": "^5.1.0",
     "ws": "^8.21.0",

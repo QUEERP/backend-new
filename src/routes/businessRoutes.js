@@ -21,6 +21,7 @@ const alignBusinessIdParam = (req, res, next) => {
 router.post("/create", authMiddleware, businessController.createBusiness);
 router.get("/", authMiddleware, businessController.getMyData);
 router.get("/:id", authMiddleware, businessController.getBusinessById);
+router.get("/:id/subscription", authMiddleware, businessController.getBusinessSubscription);
 router.get("/:businessId/users", authMiddleware, businessController.getBusinessUsersList);
 router.get(
   "/:id/assistant-context",

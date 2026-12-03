@@ -83,6 +83,13 @@ model Business {
   countryId              String?
   taxFrameworkId         String?
   allocatedModules       String[]               @default([])
+  allocatedPlans         String[]               @default([])           @map("allocated_plans")
+  billingEmail           String?                @map("billing_email")
+  billingPhone           String?                @map("billing_phone")
+  billingAddress         String?                @map("billing_address")
+  billingTaxId           String?                @map("billing_tax_id")
+  freeTrialUsed          Boolean                @default(false) @map("free_trial_used")
+  freeTrialUsedAt        DateTime?              @map("free_trial_used_at")
   amcs                   AMC[]
   amcRenewals            AMCRenewal[]
   amcVisits              AMCVisit[]
@@ -167,6 +174,8 @@ model Business {
   stockMovements         StockMovement[]
   stockTransfers         StockTransfer[]
   subscription           Subscription?
+  businessSubscriptions  BusinessSubscription[]
+  subscriptionPayments   SubscriptionPayment[]
   taxAccountMappings     TaxAccountMapping[]
   taxRules               TaxRule[]
   units                  Unit[]
@@ -3995,6 +4004,96 @@ model BusinessEmailConfig {
   business          Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
   @@map("business_email_configs")
+}
+
+model BillingPlan {
+  id              String   @id @default(uuid())
+  planKey         String   @map("plan_key")
+  currency        String
+  amountMinor     Int      @map("amount_minor")
+  razorpayPlanId  String   @map("razorpay_plan_id")
+  interval        String
+  isActive        Boolean  @default(true) @map("is_active")
+  environment     String   @default("test")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([planKey, currency, environment])
+  @@map("billing_plans")
+}
+
+model BusinessSubscription {
+  id                     String                @id @default(uuid())
+  businessId             String                @map("business_id")
+  planKey                String                @map("plan_key")
+  razorpaySubscriptionId String?               @unique @map("razorpay_subscription_id")
+  razorpayPlanId         String?               @map("razorpay_plan_id")
+  currency               String                @default("USD")
+  status                 String                @default("created")
+  trialEndAt             DateTime?             @map("trial_end_at")
+  currentPeriodStart     DateTime?             @map("current_period_start")
+  currentPeriodEnd       DateTime?             @map("current_period_end")
+  cancelAtPeriodEnd      Boolean               @default(false) @map("cancel_at_period_end")
+  createdAt              DateTime              @default(now()) @map("created_at")
+  updatedAt              DateTime              @updatedAt @map("updated_at")
+
+  business               Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  payments               SubscriptionPayment[]
+
+  @@index([businessId])
+  @@index([status])
+  @@map("business_subscriptions")
+}
+
+model SubscriptionPayment {
+  id                     String                @id @default(uuid())
+  businessId             String                @map("business_id")
+  razorpayPaymentId      String                @unique @map("razorpay_payment_id")
+  razorpaySubscriptionId String?               @map("razorpay_subscription_id")
+  amountMinor            Int                   @map("amount_minor")
+  currency               String
+  feeMinor               Int?                  @map("fee_minor")
+  taxMinor               Int?                  @map("tax_minor")
+  status                 String
+  paidAt                 DateTime?             @map("paid_at")
+  createdAt              DateTime              @default(now()) @map("created_at")
+
+  business               Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  subscription           BusinessSubscription? @relation(fields: [razorpaySubscriptionId], references: [razorpaySubscriptionId])
+
+  @@index([businessId])
+  @@index([razorpaySubscriptionId])
+  @@map("subscription_payments")
+}
+
+model WebhookEvent {
+  eventId    String   @id @map("event_id")
+  type       String
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  @@map("webhook_events")
+}
+
+model SubscriptionTier {
+  id           String    @id @default(uuid())
+  name         String
+  planKey      String    @unique @map("plan_key")
+  tagline      String?
+  priceUsd     Decimal   @default(0.00) @map("price_usd") @db.Decimal(10, 2)
+  amountMinor  Int       @default(0) @map("amount_minor")
+  currency     String    @default("USD")
+  interval     String    @default("month")
+  durationDays Int       @default(30) @map("duration_days")
+  trialDays    Int       @default(0) @map("trial_days")
+  maxUsers     Int       @default(5) @map("max_users")
+  features     String[]  @default([])
+  isActive     Boolean   @default(true) @map("is_active")
+  isPublic     Boolean   @default(true) @map("is_public")
+  sortOrder    Int       @default(0) @map("sort_order")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("subscription_tiers")
 }
 
 // ===== AI ASSISTANT MODULE (isolated, do not edit by hand outside this section) =====

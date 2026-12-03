@@ -321,3 +321,169 @@ exports.checkExpiringSubscriptions = async (req, res) => {
     return errorResponse(res, error.message, 500);
   }
 };
+
+//////////////////////////////////////////////////////
+// ALL SUBSCRIPTION PAYMENTS (ADMIN ONLY)
+//////////////////////////////////////////////////////
+exports.getAllPayments = async (req, res) => {
+  try {
+    const { page = 1, limit = 100, search, status } = req.query;
+
+    const where = {};
+    if (status && status !== "ALL") {
+      where.status = status.toLowerCase();
+    }
+    if (search && search.trim()) {
+      const q = search.trim();
+      where.OR = [
+        { razorpayPaymentId: { contains: q, mode: "insensitive" } },
+        { business: { name: { contains: q, mode: "insensitive" } } },
+        { business: { billingEmail: { contains: q, mode: "insensitive" } } },
+        { business: { owner: { email: { contains: q, mode: "insensitive" } } } },
+      ];
+    }
+
+    const [payments, totalCount, totalAggregate, paidCount] = await Promise.all([
+      prisma.subscriptionPayment.findMany({
+        where,
+        include: {
+          business: {
+            select: {
+              id: true,
+              name: true,
+              legalName: true,
+              billingEmail: true,
+              billingPhone: true,
+              isActive: true,
+              settings: {
+                select: { email: true, phone: true, companyName: true },
+              },
+              owner: {
+                select: { id: true, name: true, email: true },
+              },
+              businessSubscriptions: {
+                where: { status: { in: ["active", "trialing"] } },
+                orderBy: { createdAt: "desc" },
+                take: 1,
+              },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        skip: (parseInt(page) - 1) * parseInt(limit),
+        take: parseInt(limit),
+      }),
+      prisma.subscriptionPayment.count({ where }),
+      prisma.subscriptionPayment.aggregate({
+        _sum: { amountMinor: true },
+        where: { status: { in: ["paid", "captured"] } },
+      }),
+      prisma.subscriptionPayment.count({
+        where: { status: { in: ["paid", "captured"] } },
+      }),
+    ]);
+
+    const totalCollectedCents = totalAggregate._sum.amountMinor || 0;
+    const totalCollectedUSD = (totalCollectedCents / 100).toFixed(2);
+
+    return successResponse(
+      res,
+      {
+        payments,
+        stats: {
+          totalCount,
+          paidCount,
+          totalCollectedUSD: `$${totalCollectedUSD}`,
+          totalCollectedCents,
+        },
+      },
+      "All subscription payments fetched"
+    );
+  } catch (error) {
+    console.error("getAllPayments error:", error);
+    return errorResponse(res, error.message, 500);
+  }
+};
+
+//////////////////////////////////////////////////////
+// PLAN TIERS MANAGEMENT & ALLOCATION
+//////////////////////////////////////////////////////
+
+exports.getAllTiers = async (req, res) => {
+  try {
+    const data = await SubscriptionService.getAllTiers();
+    return successResponse(res, data, "Subscription tiers fetched successfully");
+  } catch (error) {
+    console.error("getAllTiers error:", error);
+    return errorResponse(res, error.message, 500);
+  }
+};
+
+exports.createTier = async (req, res) => {
+  try {
+    const tier = await SubscriptionService.createTier(req.body);
+    return successResponse(res, tier, "Subscription tier created successfully", 201);
+  } catch (error) {
+    console.error("createTier error:", error);
+    return errorResponse(res, error.message, 400);
+  }
+};
+
+exports.updateTier = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const tier = await SubscriptionService.updateTier(id, req.body);
+    return successResponse(res, tier, "Subscription tier updated successfully");
+  } catch (error) {
+    console.error("updateTier error:", error);
+    return errorResponse(res, error.message, 400);
+  }
+};
+
+exports.deleteTier = async (req, res) => {
+  try {
+    const { id } = req.params;
+    await SubscriptionService.deleteTier(id);
+    return successResponse(res, null, "Subscription tier deleted or deactivated successfully");
+  } catch (error) {
+    console.error("deleteTier error:", error);
+    return errorResponse(res, error.message, 400);
+  }
+};
+
+exports.allocateTierToBusinesses = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { businessIds } = req.body;
+    const result = await SubscriptionService.allocateTierToBusinesses(id, businessIds);
+    return successResponse(res, result, "Tier allocated to businesses successfully");
+  } catch (error) {
+    console.error("allocateTierToBusinesses error:", error);
+    return errorResponse(res, error.message, 400);
+  }
+};
+
+exports.allocatePlansToBusiness = async (req, res) => {
+  try {
+    const { businessId, planKeys } = req.body;
+    if (!businessId) {
+      return errorResponse(res, "businessId is required", 400);
+    }
+    const updated = await SubscriptionService.allocatePlans(businessId, planKeys);
+    return successResponse(res, updated, "Subscription plans allocated to business successfully");
+  } catch (error) {
+    console.error("allocatePlansToBusiness error:", error);
+    return errorResponse(res, error.message, 400);
+  }
+};
+
+exports.getAvailablePlans = async (req, res) => {
+  try {
+    const { businessId } = req.query;
+    const data = await SubscriptionService.getAvailablePlansForBusiness(businessId);
+    return successResponse(res, data, "Available subscription plans fetched");
+  } catch (error) {
+    console.error("getAvailablePlans error:", error);
+    return errorResponse(res, error.message, 500);
+  }
+};
