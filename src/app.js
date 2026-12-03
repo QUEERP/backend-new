@@ -9,6 +9,7 @@ const countryRoutes = require("./routes/countryRoutes");
 const customerRoutes = require("./routes/customerRoutes");
 const invoiceRoutes = require("./routes/invoiceRoutes");
 const subscriptionRoutes = require("./routes/subscriptionRoutes");
+const subscriptionPaymentRoutes = require("./routes/subscriptionPaymentRoutes");
 const permissionRoutes = require("./routes/permission.routes");
 const userManagementRoutes = require("./routes/userManagementRoutes");
 const settingsRoutes = require("./routes/settings");
@@ -139,6 +140,7 @@ app.use("/api/countries", countryRoutes);
 app.use("/api/customers", customerRoutes);
 app.use("/api/invoices", invoiceRoutes);
 app.use("/api/subscriptions", subscriptionRoutes);
+app.use("/api/subscription-payment", subscriptionPaymentRoutes);
 app.use("/api/user-management", userManagementRoutes);
 app.use("/api/permissions", permissionRoutes);
 app.use("/api/settings", settingsRoutes);
@@ -197,6 +199,30 @@ app.use("/api/time-entries", timesRoutes);
 app.use("/api/invoice-meta", invoiceMetaRoutes);
 app.use("/api/statutory", statutoryRoutes);
 app.use("/api/compliance", complianceRoutes);
+// ── AI Assistant (isolated, feature-flagged; mounted before /api exportRoutes) ─
+if (process.env.ASSISTANT_ENABLED === "true") {
+  try {
+    const { parseAssistantEnv, createAssistantRouter } = require("../dist-assistant/index");
+    const assistantEnv = parseAssistantEnv(process.env);
+    app.use("/api/assistant", createAssistantRouter({ env: assistantEnv }));
+  } catch (err) {
+    console.warn("[ASSISTANT] Disabled due to configuration/build error:", err.message);
+    app.use("/api/assistant", (_req, res) => {
+      res.status(503).json({
+        success: false,
+        message: "AI Assistant is unavailable. Check assistant environment configuration and build.",
+      });
+    });
+  }
+} else {
+  app.use("/api/assistant", (_req, res) => {
+    res.status(503).json({
+      success: false,
+      message: "AI Assistant is disabled.",
+    });
+  });
+}
+
 app.use("/api", exportRoutes);
 app.use("/api/currency", currencyRoutes);
 // ── Phase2 CRM (legacy) ───────────────────────────────────────────────────────

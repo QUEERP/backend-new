@@ -1,0 +1,6 @@
+node_modules
+dist-assistant
+generated
+coverage
+package-lock.json
+

@@ -10,7 +10,7 @@ const businessSetupService = require("../services/BusinessSetupService");
 //////////////////////////////////////////////////////
 exports.createBusiness = async (req, res) => {
   try {
-    const { name, country, businessType } = req.body;
+    const { name, country, businessType, planName } = req.body;
     const userId = req.user.userId;
 
     if (!name || !country) {
@@ -18,7 +18,7 @@ exports.createBusiness = async (req, res) => {
     }
 
     const clientOrigin = req.headers.origin || req.headers.referer;
-    const business = await businessSetupService.setupNewBusiness(name, country, businessType, userId, clientOrigin);
+    const business = await businessSetupService.setupNewBusiness(name, country, businessType, userId, clientOrigin, planName);
 
     return successResponse(res, business, "Business created", 201);
   } catch (error) {
@@ -100,6 +100,7 @@ exports.getMyData = async (req, res) => {
       include: {
         baseCurrency: true,
         settings: true,
+        subscription: true,
 
         customers: { take: 100 },
 
@@ -271,6 +272,7 @@ exports.getBusinessById = async (req, res) => {
       include: {
         users: true,
         settings: true,
+        subscription: true,
         customers: {
           where: { isDeleted: false },
           include: {
@@ -300,7 +302,7 @@ exports.getBusinessById = async (req, res) => {
         message: "You are not authorized to access this business",
       });
     }
-const membership = await prisma.businessUser.findFirst({
+    const membership = await prisma.businessUser.findFirst({
       where: {
         businessId: id,
         userId: userId,
@@ -310,14 +312,18 @@ const membership = await prisma.businessUser.findFirst({
           include: {
             rolePermissions: {
               include: {
-                permission: true,
+                permission: {
+                  include: { module: true },
+                },
               },
             },
           },
         },
         userPermissions: {
           include: {
-            permission: true,
+            permission: {
+              include: { module: true },
+            },
           },
         },
       },
@@ -331,12 +337,12 @@ const membership = await prisma.businessUser.findFirst({
     if (membership) {
       const rolePermissions =
         membership.role?.rolePermissions.map(
-          (rp) => `${rp.permission.module}:${rp.permission.action}`
+          (rp) => `${rp.permission.module?.name || rp.permission.module || ""}:${rp.permission.action}`
         ) || [];
 
       const directPermissions =
         membership.userPermissions.map(
-          (up) => `${up.permission.module}:${up.permission.action}`
+          (up) => `${up.permission.module?.name || up.permission.module || ""}:${up.permission.action}`
         ) || [];
 
       finalPermissions = [...new Set([...rolePermissions, ...directPermissions])];
@@ -406,5 +412,233 @@ exports.getBusinessUsersList = async (req, res) => {
       success: false,
       message: "Failed to fetch users",
     });
+  }
+};
+
+//////////////////////////////////////////////////////
+// GET CURRENT BUSINESS SUBSCRIPTION & USER LIMIT
+//////////////////////////////////////////////////////
+exports.getBusinessSubscription = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.user.userId || req.user.id;
+
+    const isSuperOrSubAdmin = userId === "subscription-admin" || req.user.isSubscriptionAdmin || req.user.role === "SUPER_ADMIN";
+
+    if (!isSuperOrSubAdmin) {
+      await syncUserTrialStatus(userId);
+    }
+
+    const businessWhere = isSuperOrSubAdmin
+      ? { id }
+      : {
+        id,
+        OR: [
+          { ownerId: userId },
+          { users: { some: { userId, isActive: true } } },
+          { id: req.user.activeBusinessId || undefined },
+        ],
+      };
+
+    const business = await prisma.business.findFirst({
+      where: businessWhere,
+      select: {
+        id: true,
+        name: true,
+        ownerId: true,
+        isActive: true,
+        allocatedModules: true,
+        allocatedPlans: true,
+        freeTrialUsed: true,
+        freeTrialUsedAt: true,
+        country: true,
+        billingEmail: true,
+        billingPhone: true,
+        billingAddress: true,
+        billingTaxId: true,
+        settings: true,
+        owner: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    if (!business) {
+      return errorResponse(res, "Business not found or access denied", 403);
+    }
+
+    const activeBizSub = await prisma.businessSubscription.findFirst({
+      where: {
+        businessId: id,
+        status: { in: ["active", "trialing"] },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    let subscription = await prisma.subscription.findUnique({
+      where: { businessId: id },
+    });
+
+    if (!subscription) {
+      subscription = await prisma.subscription.create({
+        data: {
+          businessId: id,
+          status: "INACTIVE",
+          planName: null,
+          startDate: null,
+          expiresAt: null,
+          notes: "No active subscription. Please select a plan.",
+        },
+      });
+    }
+
+    let maxUsers = 5;
+    if (activeBizSub) {
+      maxUsers = activeBizSub.planKey === "free_trial" ? 3 : 5;
+    } else if (subscription?.planName) {
+      const { getPlanUserLimit } = require("../utils/planLimits");
+      maxUsers = getPlanUserLimit(subscription?.planName);
+    }
+
+    const usersCount = await prisma.businessUser.count({
+      where: { businessId: id },
+    });
+
+    const now = new Date();
+    const expiresAt = subscription?.expiresAt ? new Date(subscription.expiresAt) : null;
+    const remainingDays = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / (1000 * 60 * 60 * 24))) : null;
+
+    const SubscriptionService = require("../services/subscriptionService");
+    const plansInfo = await SubscriptionService.getAvailablePlansForBusiness(id);
+
+    return successResponse(
+      res,
+      {
+        subscription: {
+          ...subscription,
+          planKey: activeBizSub?.planKey || (subscription?.planName?.toLowerCase().includes("free") ? "free_trial" : "growth"),
+          remainingDays,
+          isExpired: expiresAt ? now > expiresAt : false,
+          isActive: (subscription.status === "ACTIVE" || activeBizSub?.status === "active" || activeBizSub?.status === "trialing") && (!expiresAt || expiresAt > now),
+          freeTrialUsed: Boolean(business.freeTrialUsed),
+          activeBizSub,
+        },
+        quota: {
+          maxUsers,
+          usersCount,
+          availableSeats: maxUsers === Infinity ? Infinity : Math.max(0, maxUsers - usersCount),
+          isLimitReached: maxUsers !== Infinity && usersCount >= maxUsers,
+        },
+        availablePlans: plansInfo.tiers,
+        isAllocatedOnly: plansInfo.isRestricted,
+        business,
+      },
+      "Subscription details fetched successfully"
+    );
+  } catch (error) {
+    console.error("getBusinessSubscription error:", error);
+    return errorResponse(res, error.message, 500);
+  }
+};
+
+//////////////////////////////////////////////////////
+// GET LIGHTWEIGHT ASSISTANT CONTEXT (ENTITLEMENT + RBAC)
+//////////////////////////////////////////////////////
+exports.getAssistantContext = async (req, res) => {
+  try {
+    const business = req.business;
+    const userId = req.user.userId || req.user.id;
+
+    if (!business) {
+      return errorResponse(res, "Business context not found", 403);
+    }
+
+    const sub = business.subscription || null;
+    const now = new Date();
+    const expiresAt = sub?.expiresAt ? new Date(sub.expiresAt) : null;
+    const isSubActive = Boolean(
+      sub &&
+      sub.status === "ACTIVE" &&
+      (!expiresAt || expiresAt > now)
+    );
+
+    const membership = await prisma.businessUser.findFirst({
+      where: {
+        businessId: business.id,
+        userId,
+        isActive: true,
+      },
+      include: {
+        role: {
+          include: {
+            rolePermissions: {
+              include: {
+                permission: {
+                  include: { module: true },
+                },
+              },
+            },
+          },
+        },
+        userPermissions: {
+          include: {
+            permission: {
+              include: { module: true },
+            },
+          },
+        },
+      },
+    });
+
+    let finalPermissions = [];
+    if (membership) {
+      const rolePermissions =
+        membership.role?.rolePermissions?.map(
+          (rp) => `${rp.permission.module?.name || rp.permission.module || ""}:${rp.permission.action}`
+        ) || [];
+
+      const directPermissions =
+        membership.userPermissions?.map(
+          (up) => `${up.permission.module?.name || up.permission.module || ""}:${up.permission.action}`
+        ) || [];
+
+      finalPermissions = [...new Set([...rolePermissions, ...directPermissions])];
+    }
+
+    return successResponse(
+      res,
+      {
+        business: {
+          id: business.id,
+          name: business.name,
+          ownerId: business.ownerId,
+          isActive: business.isActive,
+          allocatedModules: Array.isArray(business.allocatedModules)
+            ? business.allocatedModules
+            : [],
+        },
+        subscription: {
+          status: sub?.status || null,
+          expiresAt: sub?.expiresAt || null,
+          isActive: isSubActive,
+        },
+        user: {
+          id: userId,
+          isOwner: business.ownerId === userId,
+          role: membership?.role
+            ? { id: membership.role.id, name: membership.role.name }
+            : null,
+          permissions: finalPermissions,
+        },
+      },
+      "Assistant context fetched successfully"
+    );
+  } catch (error) {
+    console.error("getAssistantContext error:", error);
+    return errorResponse(res, error.message, 500);
   }
 };

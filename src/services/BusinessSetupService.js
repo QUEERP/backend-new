@@ -5,7 +5,7 @@ const { sendBusinessTrialActivatedEmail } = require("../utils/mailer");
 const { syncUserTrialStatus } = require("./trialSyncService");
 
 class BusinessSetupService {
-  async setupNewBusiness(name, country, businessType, userId, clientOrigin = null) {
+  async setupNewBusiness(name, country, businessType, userId, clientOrigin = null, planName = null) {
     const countryInfo = getCountryData(country); // country is now CCA2 code like 'IN', 'AE'
 
     // Fallback if country info not found
@@ -70,7 +70,21 @@ class BusinessSetupService {
       const trialExpiresAt = owner?.trialExpiresAt || new Date(trialStartDate.getTime() + 7 * 24 * 60 * 60 * 1000);
       const isExpired = isTrial && new Date() > trialExpiresAt;
       const trialDaysCount = Math.max(1, Math.round((trialExpiresAt.getTime() - trialStartDate.getTime()) / (24 * 60 * 60 * 1000)));
-      const trialPlanTitle = `${trialDaysCount}-Day Free Trial`;
+
+      let resolvedPlanName = planName;
+      if (!resolvedPlanName) {
+        if (isTrial) {
+          if (trialDaysCount <= 7) {
+            resolvedPlanName = "Growth (7-Day Free Trial)";
+          } else if (trialDaysCount >= 85) {
+            resolvedPlanName = "Free (90-Day Free Trial)";
+          } else {
+            resolvedPlanName = `${trialDaysCount}-Day Free Trial`;
+          }
+        } else {
+          resolvedPlanName = "Growth ($7)";
+        }
+      }
 
       // 1. Create Business
       const newBusiness = await tx.business.create({
@@ -90,19 +104,19 @@ class BusinessSetupService {
         }
       });
 
-      // 2. Create Subscription (Linked to user's Free Trial)
+      // 2. Create Subscription (Linked to user's Free Trial / Growth Plan)
       await tx.subscription.create({
         data: {
           businessId: newBusiness.id,
           status: isTrial && isExpired ? "EXPIRED" : "ACTIVE",
           startDate: isTrial ? trialStartDate : new Date(),
           expiresAt: isTrial ? trialExpiresAt : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-          planName: isTrial ? trialPlanTitle : "Standard",
+          planName: resolvedPlanName,
           notes: isTrial
             ? (isExpired
-                ? `${trialPlanTitle} period has expired.`
-                : `${trialPlanTitle} linked to account registration date.`)
-            : "Standard subscription.",
+                ? `${resolvedPlanName} period has expired.`
+                : `${resolvedPlanName} linked to account registration date. (Up to 5 users included)`)
+            : `${resolvedPlanName} subscription. (Up to 5 users included)`,
         }
       });
 

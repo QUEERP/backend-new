@@ -1,5 +1,117 @@
 const prisma = require("../config/prisma");
 const { successResponse, errorResponse } = require("../utils/response");
+const { getPlanUserLimit } = require("../utils/planLimits");
+
+//////////////////////////////////////////////////////
+// HELPER: PERMISSION CHECK FOR MANAGING USERS
+//////////////////////////////////////////////////////
+const checkCanManageUsers = async (userId, businessId) => {
+  const business = await prisma.business.findUnique({
+    where: { id: businessId },
+    select: { ownerId: true },
+  });
+
+  if (business && business.ownerId === userId) {
+    return true; // Business Owner
+  }
+
+  const membership = await prisma.businessUser.findFirst({
+    where: {
+      userId,
+      businessId,
+      isActive: true,
+    },
+    include: {
+      role: {
+        include: {
+          rolePermissions: {
+            include: { permission: { include: { module: true } } },
+          },
+        },
+      },
+      userPermissions: {
+        include: { permission: { include: { module: true } } },
+      },
+    },
+  });
+
+  if (!membership) return false;
+
+  const roleName = (membership.role?.name || "").toLowerCase();
+  if (roleName === "admin" || roleName === "super_admin" || roleName === "owner") {
+    return true; // Admin role
+  }
+
+  const isUserCreateAction = (act) => {
+    const a = (act || "").toLowerCase();
+    return a === "create" || a === "add" || a === "write";
+  };
+
+  const isUserModule = (mod) => {
+    const m = (mod || "").toLowerCase();
+    return m === "user" || m === "users" || m === "user_management" || m === "usermanagement";
+  };
+
+  const hasDirectPerm = membership.userPermissions?.some((up) =>
+    isUserModule(up.permission?.module?.name) && isUserCreateAction(up.permission?.action)
+  );
+  if (hasDirectPerm) return true;
+
+  const hasRolePerm = membership.role?.rolePermissions?.some((rp) =>
+    isUserModule(rp.permission?.module?.name) && isUserCreateAction(rp.permission?.action)
+  );
+  if (hasRolePerm) return true;
+
+  return false;
+};
+
+//////////////////////////////////////////////////////
+// HELPER: SUBSCRIPTION USER LIMIT CHECK
+//////////////////////////////////////////////////////
+const checkBusinessUserLimit = async (businessId) => {
+  // Check business_subscriptions first
+  const activeBizSub = await prisma.businessSubscription.findFirst({
+    where: {
+      businessId,
+      status: { in: ["active", "trialing"] },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const subscription = await prisma.subscription.findUnique({
+    where: { businessId },
+  });
+
+  let maxUsers = 5;
+  let planName = "Growth ($7)";
+
+  if (activeBizSub) {
+    if (activeBizSub.planKey === "free_trial") {
+      maxUsers = 3;
+      planName = "Free Trial (90-Day)";
+    } else {
+      maxUsers = 5;
+      planName = activeBizSub.status === "trialing" ? "Growth Plan (7-Day Trial)" : "Growth ($7)";
+    }
+  } else if (subscription?.planName) {
+    maxUsers = getPlanUserLimit(subscription.planName);
+    planName = subscription.planName;
+  }
+
+  const currentUsersCount = await prisma.businessUser.count({
+    where: { businessId },
+  });
+
+  const isAllowed = maxUsers === Infinity || currentUsersCount < maxUsers;
+
+  return {
+    isAllowed,
+    currentUsersCount,
+    maxUsers,
+    planName,
+  };
+};
+
 //////////////////////////////////////////////////////
 // GET BUSINESS USERS (NO ADMIN)
 //////////////////////////////////////////////////////
@@ -30,11 +142,25 @@ const getBusinessUsers = async (req, res) => {
       orderBy: { createdAt: "desc" },
     });
 
-    return successResponse(
-      res,
-      users,
-      "Users fetched successfully"
-    );
+    const subscription = await prisma.subscription.findUnique({
+      where: { businessId },
+    });
+    const maxUsers = getPlanUserLimit(subscription?.planName);
+    const totalUsersCount = await prisma.businessUser.count({
+      where: { businessId },
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Users fetched successfully",
+      data: users,
+      meta: {
+        planName: subscription?.planName || "Growth ($7)",
+        maxUsers,
+        currentUsersCount: totalUsersCount,
+        canAddMore: maxUsers === Infinity || totalUsersCount < maxUsers,
+      },
+    });
   } catch (error) {
     console.error("getBusinessUsers error:", error);
     return errorResponse(res, "Internal server error", 500);
@@ -53,6 +179,26 @@ const createUser = async (req, res) => {
 
     if (!name || !email || !password) {
       return errorResponse(res, "Name, email, and password are required", 400);
+    }
+
+    // 1️⃣ PERMISSION CHECK: Only Admin or user with 'user:create' permission
+    const canCreate = await checkCanManageUsers(req.user.userId || req.user.id, businessId);
+    if (!canCreate) {
+      return errorResponse(
+        res,
+        "Permission denied: Only Admin or users with 'user:create' permission can create users",
+        403
+      );
+    }
+
+    // 2️⃣ USER LIMIT CHECK: Subscription user limits (e.g. 5 users for $7 Growth plan)
+    const limitCheck = await checkBusinessUserLimit(businessId);
+    if (!limitCheck.isAllowed) {
+      return errorResponse(
+        res,
+        `User limit reached. Your subscription plan (${limitCheck.planName}) allows a maximum of ${limitCheck.maxUsers} users (1 Admin + ${limitCheck.maxUsers - 1} team members). You currently have ${limitCheck.currentUsersCount} users. Please upgrade your subscription to add more users.`,
+        400
+      );
     }
 
     let user = await prisma.user.findUnique({ where: { email } });
@@ -122,8 +268,28 @@ const inviteUser = async (req, res) => {
     const { email } = req.body;
     const businessId = req.business.id;
 
+    // 1️⃣ PERMISSION CHECK: Only Admin or user with 'user:create' permission
+    const canInvite = await checkCanManageUsers(req.user.userId || req.user.id, businessId);
+    if (!canInvite) {
+      return errorResponse(
+        res,
+        "Permission denied: Only Admin or users with 'user:create' permission can invite users",
+        403
+      );
+    }
+
+    // 2️⃣ USER LIMIT CHECK: Subscription user limits (e.g. 5 users for $7 Growth plan)
+    const limitCheck = await checkBusinessUserLimit(businessId);
+    if (!limitCheck.isAllowed) {
+      return errorResponse(
+        res,
+        `User limit reached. Your subscription plan (${limitCheck.planName}) allows a maximum of ${limitCheck.maxUsers} users (1 Admin + ${limitCheck.maxUsers - 1} team members). You currently have ${limitCheck.currentUsersCount} users. Please upgrade your subscription to add more users.`,
+        400
+      );
+    }
+
     //////////////////////////////////////////////////////
-    // 1️⃣ CHECK USER EXISTS
+    // 3️⃣ CHECK USER EXISTS
     //////////////////////////////////////////////////////
     const user = await prisma.user.findUnique({
       where: { email },
@@ -138,7 +304,7 @@ const inviteUser = async (req, res) => {
     }
 
     //////////////////////////////////////////////////////
-    // 2️⃣ CHECK ALREADY MEMBER
+    // 4️⃣ CHECK ALREADY MEMBER
     //////////////////////////////////////////////////////
     const existing = await prisma.businessUser.findUnique({
       where: {
@@ -154,7 +320,7 @@ const inviteUser = async (req, res) => {
     }
 
     //////////////////////////////////////////////////////
-    // 3️⃣ FIND DEFAULT ROLE (AUTO)
+    // 5️⃣ FIND DEFAULT ROLE (AUTO)
     //////////////////////////////////////////////////////
     let defaultRole = await prisma.role.findFirst({
       where: {
@@ -170,7 +336,7 @@ const inviteUser = async (req, res) => {
     }
 
     //////////////////////////////////////////////////////
-    // 4️⃣ CREATE MEMBERSHIP
+    // 6️⃣ CREATE MEMBERSHIP
     //////////////////////////////////////////////////////
     const membership = await prisma.businessUser.create({
       data: {

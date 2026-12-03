@@ -61,12 +61,22 @@ const checkPermission = (moduleName, action) => {
       if (actionLower === "read") actionCandidates.push("view");
       if (actionLower === "edit") actionCandidates.push("update");
       if (actionLower === "update") actionCandidates.push("edit");
+      if (actionLower === "create") actionCandidates.push("add", "write");
+      if (actionLower === "add") actionCandidates.push("create", "write");
 
       const modCandidates = Array.from(
-        new Set([normalizedMod, singularMod, pluralMod])
+        new Set([
+          normalizedMod,
+          singularMod,
+          pluralMod,
+          ...(normalizedMod === "user" || normalizedMod === "users"
+            ? ["user", "users", "user_management", "usermanagement"]
+            : []),
+        ])
       );
 
-      const permission = await prisma.userPermission.findFirst({
+      // Check direct user permission
+      const directPermission = await prisma.userPermission.findFirst({
         where: {
           businessUserId: membership.id,
           permission: {
@@ -78,15 +88,34 @@ const checkPermission = (moduleName, action) => {
         },
       });
 
-      if (!permission) {
-        return errorResponse(
-          res,
-          `Permission denied (${moduleName}:${action})`,
-          403
-        );
+      if (directPermission) {
+        return next();
       }
 
-      next();
+      // Check role permission
+      if (membership.roleId) {
+        const rolePermission = await prisma.rolePermission.findFirst({
+          where: {
+            roleId: membership.roleId,
+            permission: {
+              action: { in: actionCandidates, mode: "insensitive" },
+              module: {
+                name: { in: modCandidates, mode: "insensitive" },
+              },
+            },
+          },
+        });
+
+        if (rolePermission) {
+          return next();
+        }
+      }
+
+      return errorResponse(
+        res,
+        `Permission denied: Only Admin or users with '${moduleName}:${action}' permission can perform this action`,
+        403
+      );
     } catch (err) {
       console.error("Permission Error:", err);
       return errorResponse(res, "Internal server error", 500);
