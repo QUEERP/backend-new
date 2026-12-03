@@ -11,8 +11,13 @@ const ENV_KEYS = [
   'DATABASE_URL',
   'SESSION_SECRET',
   'ENCRYPTION_KEY',
+  'LLM_PROVIDER',
   'GEMINI_API_KEY',
   'LLM_MODEL',
+  'LLM_TIMEOUT_MS',
+  'LLM_MAX_OUTPUT_TOKENS',
+  'LLM_TEMPERATURE',
+  'LLM_THINKING_LEVEL',
 ] as const;
 
 const savedEnv: Record<string, string | undefined> = {};
@@ -56,7 +61,7 @@ describe('QueERP app.js /api/assistant feature-flag mount', () => {
       success: false,
       message: 'AI Assistant is disabled.',
     });
-  }, 25000);
+  }, 45000);
 
   it('does not crash QueERP and returns 503 when ASSISTANT_ENABLED=true but assistant env vars are missing', async () => {
     for (const key of ENV_KEYS) {

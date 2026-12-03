@@ -1,4 +1,21 @@
-export { parseAssistantEnv, type AssistantEnv } from './config/env';
+export {
+  parseAssistantEnv,
+  LLM_THINKING_LEVELS,
+  type AssistantEnv,
+  type LlmThinkingLevel,
+} from './config/env';
+export {
+  createLlmProvider,
+  GeminiLlmProvider,
+  registerLlmProvider,
+  type LlmChatMessage,
+  type LlmChatOptions,
+  type LlmErrorCode,
+  type LlmProvider,
+  type LlmStreamEvent,
+  type LlmToolCall,
+  type ToolDefinition,
+} from './llm';
 export { createAssistantLogger } from './lib/logger';
 export { encryptToken, decryptToken, TokenCipherError } from './lib/crypto';
 export {

@@ -48,6 +48,7 @@ All authenticated chat/conversation endpoints enforce:
 | `403` | `NO_ACCESS` | User's `AssistantAccess` is disabled for this business. |
 | `400` | `MESSAGE_TOO_LONG` | Message exceeds 4000 characters (or invalid/empty message). |
 | `429` | `RATE_LIMITED` | Per-user/business rate limit exceeded; includes `retryAfter` (seconds). |
+| `422` *(or SSE `error`)* | `CONTENT_BLOCKED` | Provider safety or content block; UI displays `"I can't help with that request"`. |
 | `503` | `LLM_UNAVAILABLE` | Upstream LLM provider unavailable. |
 | `500` | `INTERNAL` | Unexpected server error. |
 

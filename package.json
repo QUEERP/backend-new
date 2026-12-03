@@ -21,6 +21,7 @@
     "assistant:format": "prettier --write \"src/assistant/**/*.ts\" \"tests/assistant/**/*.ts\"",
     "assistant:format:check": "prettier --check \"src/assistant/**/*.ts\" \"tests/assistant/**/*.ts\"",
     "assistant:test": "vitest run --config vitest.assistant.config.ts",
+    "assistant:llm:models": "npm run assistant:build && node dist-assistant/llm/listModels.js",
     "test:security": "node test-security-override.js",
     "test:fx": "node tests/currencyFx.test.js",
     "test:live-rates": "node tests/liveExchangeRates.test.js",
